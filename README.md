@@ -2,6 +2,25 @@
 
 A local desktop-style content hub built with Rust, SQLite, and a browser interface. Organize posting profiles and content sources into categories, browse locally downloaded media, and track a manual posting workflow.
 
+## Development checkpoint — 2026-12-24
+
+Snapmatic development is tracked in this existing canonical repository. Local workflow/import smoke and 81 Rust tests reportedly passed (one filtered). Native-process interpreter verification, source permission boundaries, packaging and review-ready outputs remain gates; current public repository and local changes are distinct.
+
+- [Current development record and complete open issue/PR inventory](docs/DEVELOPMENT_CHECKPOINT_2026-12-24.md)
+- [Issues (2 open at checkpoint)](https://github.com/reycarrorg/lifeinvader-creator-hub/issues)
+- [Pull requests (2 open at checkpoint)](https://github.com/reycarrorg/lifeinvader-creator-hub/pulls)
+
+### Remaining acceptance work
+
+- [#19: Document Snapmatic workflow milestones and release gates](https://github.com/reycarrorg/lifeinvader-creator-hub/issues/19)
+- [#18: Validate single-host native import and processing smoke test](https://github.com/reycarrorg/lifeinvader-creator-hub/issues/18)
+
+### Pull request review
+
+2 open pull requests (including 1 draft). Review individually against the current development checkpoint; open does not mean approved or merged.
+
+Project goals prioritize local processing, privacy, transparent source, performance and practical quality-of-life improvements where applicable. Installation and usage instructions below describe the repository's verified or documented baseline; local work and pending reviews are not a consumer-ready release. Existing licenses and third-party notices continue to apply.
+
 ## What works
 
 - Profile and source views each include their own categories and category dashboards. Use Manage to rename a category and choose its members. Right-click a tile for account or category options; account removal is reversible from Removed accounts and keeps files and history. Paste a supported account link to fill its name and platform; photos and categories can be set under More options.
