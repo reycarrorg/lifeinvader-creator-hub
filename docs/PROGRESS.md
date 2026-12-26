@@ -1,5 +1,22 @@
 # Project progress
 
+## 2026-12-26 - Film Roll import recovery
+
+[PR #17](https://github.com/reycarrorg/lifeinvader-creator-hub/pull/17) now reads the named video even when text fields arrive first. A second file field, a missing filename and unsupported extensions fail before the importer creates a drop. When registration fails, the importer attempts to remove only the file it just created. Root setup errors propagate to the caller.
+
+A second pass reproduced three failures involving the first import, an archived profile and an unavailable source folder. File synchronization now happens before a short transaction rechecks the configured root and commits the root, profile and clip together. Ignored inserts also fail cleanly. A failed request cannot repurpose a previous insert ID.
+
+All eight import tests passed with synthetic data and a disposable SQLite database. The broader locked offline Windows test run passed 88 cases from a local directory, with four ignored and one native interpreter case filtered. The virtual workspace drive produced source resolution errors. The local run does not establish virtual-drive compatibility. Run `cargo test --offline --locked --features snapmatic-hud --bin lifeinvader_hub -- import_tests` with cached dependencies. These cases exercise form handling and persistence. They do not decode media or verify the entire application.
+
+## 2026-11-21 — Snapmatic Windows setup and local imports
+
+Review: https://github.com/reycarrorg/lifeinvader-creator-hub/pull/17.
+
+- Built Andre's Snapmatic owner-review branch on Windows in a separate worktree. A local copy of an existing database and media cache was pointed to the owner's existing Drive source folder; copied automatic sync, queue and analytics schedules were disabled. The original installation was retained. The two databases do not coordinate queue or posting history.
+- Fixed Snapmatic local-file imports so their stored path resolves from the source root, the synthetic local source is accepted by the existing resolver, and importing the same filename does not overwrite an earlier file. Existing rows created by the broken importer may need a separate migration.
+- A disposable-database Windows smoke test imported two same-name synthetic videos, probed and exported them with FFmpeg, and confirmed publishing is disabled. The GUI opened and displayed existing local source files. FFmpeg, FFprobe, yt-dlp, gallery-dl and local Whisper were configured; the app's local transcription endpoint returned words for a synthetic spoken clip. No live sync or social post was performed.
+- This owner-review build has publishing locked off. Live social connections, full editor workflows including caption editing and rendering, and other machines remain unverified.
+
 ## 2026-11-19 — Shared source integration
 
 - Prepared the Mac source changes alongside the auto-queue handoff for shared review. Local macOS Rust tests passed serially (40); the default parallel run failed seven tests, tracked in ISSUES. The source-folder scan can remain busy when a Drive operation stalls; Windows validation for this revision remains outstanding. Local builds, runtime data, account records, and credentials are not included.

@@ -1,5 +1,15 @@
 # Known issues and planned work
 
+## 2026-12-26 - Film Roll import failure handling
+
+[PR #17](https://github.com/reycarrorg/lifeinvader-creator-hub/pull/17) addresses imports that saved a caption as a clip, reported success despite failed source-root setup, or left a new file behind when SQLite rejected a row. The focused tests cover retry and preservation of prior files. A crash or an unsuccessful cleanup can still leave a file. Source settings, profile activation and clip registration now roll back together. An empty fallback directory can remain. Synthetic source checks failed when the scratch checkout used a virtual workspace drive. They passed from a local Windows directory. Keep those source checks intact and verify support for the chosen storage provider before relying on it. Preserve existing files when investigating [#18](https://github.com/reycarrorg/lifeinvader-creator-hub/issues/18).
+
+## Changed — Snapmatic local-file imports
+
+Related work: [PR #17](https://github.com/reycarrorg/lifeinvader-creator-hub/pull/17).
+
+New imports previously recorded only the filename even though the file was written in the local drops folder, and the synthetic source could be rejected by source resolution. Repeated names in the same second could also overwrite a file. The Windows setup branch fixes new imports and checks them with disposable videos. Previously imported records are not migrated; investigate and preserve their files before repairing those records. Full editor captioning and social publishing are not established by this test.
+
 ## Open — Solo Post metadata and picker coverage
 
 The picker and library hide an image only when its filename stem and post ID match a Solo video; other image files remain selectable, including possible unmatched thumbnails. Original account, platform and dates depend on the saved metadata; missing fields can remain unknown. Solo downloads use a separate archive and can duplicate downloads from other source archives. Multi-asset carousels are not yet represented as one post. The quick-editor visibility setting is stored in browser-local storage, so it may differ between browsers.

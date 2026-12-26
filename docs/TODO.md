@@ -1,5 +1,10 @@
 # Shared to-do and project agenda
 
+- [x] Validate the named Film Roll video field before saving, preserve same-name imports and clean up a new file after a failed insert. See [#17](https://github.com/reycarrorg/lifeinvader-creator-hub/pull/17).
+- [x] Commit source defaults, profile changes and clip registration in one SQLite transaction. Verify that failures leave the archived profile intact.
+- [ ] Verify compatibility with virtual or unavailable source folders while retaining the same path checks as playback.
+- [ ] Recheck [#18](https://github.com/reycarrorg/lifeinvader-creator-hub/issues/18) with an owned clip on Windows, including preview, export, restart and recovery from interrupted imports.
+
 Last reviewed: 2026-11-18. This is a working agenda for both collaborators and their AI assistants. It records the owner's current direction, not a requirement that every fork look or work the same way. Your own ideas, channels, platforms and design changes are welcome. Agree on shared behavior before merging changes that affect both installations.
 
 Use the boxes for **future work**, not as a claim that a feature is finished. Priorities are a suggested order and can change. Check the code, `PROGRESS.md`, `ISSUES.md` and recent pull requests before starting: this list is a handoff, not a substitute for the current repository.
@@ -26,6 +31,9 @@ Evidence so far includes isolated unit/smoke tests, a bounded live YouTube test-
 ## Suggested next work
 
 ### 1. Make the existing experience dependable
+
+- [x] Fix Snapmatic's new local-file import path and collision handling; validate importing, probing and export with synthetic clips on Windows. Existing broken import records need separate migration consideration.
+- [ ] Validate Snapmatic's local captions through the actual editor, real source media workflows and additional machines; confirm platform connections separately. The owner-review build keeps publishing disabled.
 
 - [x] Include Solo Posts in the source picker and library with original account/platform where available, and make quick-edit controls optional. Verify remaining missing metadata and carousel behavior separately.
 
