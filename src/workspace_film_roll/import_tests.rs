@@ -145,3 +145,70 @@ async fn unavailable_root_setting_cannot_report_a_successful_import() {
     assert!(f.clips().is_empty());
     assert!(!f.drops().exists());
 }
+
+#[tokio::test]
+async fn failed_first_import_does_not_register_a_source_or_setting() {
+    let f = Fixture::new();
+    f.app.db.lock().unwrap().execute_batch(
+        "CREATE TRIGGER reject_first BEFORE INSERT ON workspace_film_roll
+         BEGIN SELECT RAISE(IGNORE); END;"
+    ).unwrap();
+    assert_eq!(f.submit(&[(FILE, "sample")]).await, StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(f.clips().is_empty());
+    let db = f.app.db.lock().unwrap();
+    assert!(source::config(&db).unwrap().root.is_empty());
+    let count: i64 = db.query_row(
+        "SELECT count(*) FROM profiles WHERE url='https://local.snapmatic/drops'", [], |r| r.get(0)
+    ).unwrap();
+    assert_eq!(count, 0);
+    assert!(!f.drops().exists() || std::fs::read_dir(f.drops()).unwrap().next().is_none());
+}
+
+#[tokio::test]
+async fn failed_retry_keeps_archived_profile_and_original_folder() {
+    let f = Fixture::new();
+    let parts = [(FILE, "sample")];
+    assert_eq!(f.submit(&parts).await, StatusCode::OK);
+    f.app.db.lock().unwrap().execute_batch(
+        "UPDATE profiles SET archived=1,source_folder='Retained' WHERE url='https://local.snapmatic/drops';
+         CREATE TRIGGER reject_retry BEFORE INSERT ON workspace_film_roll
+         BEGIN SELECT RAISE(ABORT, 'disposable test'); END;"
+    ).unwrap();
+    assert_eq!(f.submit(&parts).await, StatusCode::INTERNAL_SERVER_ERROR);
+    let state: (i64, String) = f.app.db.lock().unwrap().query_row(
+        "SELECT archived,source_folder FROM profiles WHERE url='https://local.snapmatic/drops'",
+        [], |r| Ok((r.get(0)?, r.get(1)?))
+    ).unwrap();
+    assert_eq!(state, (1, "Retained".into()));
+    assert_eq!(f.clips().len(), 1);
+    assert_eq!(std::fs::read_dir(f.drops()).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn unavailable_configured_root_does_not_create_a_profile() {
+    let f = Fixture::new();
+    let missing = f.root.join("unavailable");
+    f.app.db.lock().unwrap().execute(
+        "INSERT OR REPLACE INTO settings(key,value) VALUES('source_root',?1)", [missing.to_str().unwrap()]
+    ).unwrap();
+    assert!(!f.submit(&[(FILE, "sample")]).await.is_success());
+    let db = f.app.db.lock().unwrap();
+    let count: i64 = db.query_row(
+        "SELECT count(*) FROM profiles WHERE url='https://local.snapmatic/drops'", [], |r| r.get(0)
+    ).unwrap();
+    assert_eq!(count, 0);
+    assert!(!missing.exists());
+}
+
+#[tokio::test]
+async fn ignored_profile_insert_does_not_use_a_stale_row_id() {
+    let f = Fixture::new();
+    f.app.db.lock().unwrap().execute_batch(
+        "CREATE TRIGGER ignore_source BEFORE INSERT ON profiles
+         BEGIN SELECT RAISE(IGNORE); END;"
+    ).unwrap();
+    assert_eq!(f.submit(&[(FILE, "sample")]).await, StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(f.clips().is_empty());
+    assert!(source::config(&f.app.db.lock().unwrap()).unwrap().root.is_empty());
+    assert!(!f.drops().exists() || std::fs::read_dir(f.drops()).unwrap().next().is_none());
+}

@@ -1,6 +1,8 @@
 # Shared to-do and project agenda
 
 - [x] Validate the named Film Roll video field before saving, preserve same-name imports and clean up a new file after a failed insert. See [#17](https://github.com/reycarrorg/lifeinvader-creator-hub/pull/17).
+- [x] Commit source defaults, profile changes and clip registration in one SQLite transaction. Verify that failures leave the archived profile intact.
+- [ ] Verify compatibility with virtual or unavailable source folders while retaining the same path checks as playback.
 - [ ] Recheck [#18](https://github.com/reycarrorg/lifeinvader-creator-hub/issues/18) with an owned clip on Windows, including preview, export, restart and recovery from interrupted imports.
 
 Last reviewed: 2026-11-18. This is a working agenda for both collaborators and their AI assistants. It records the owner's current direction, not a requirement that every fork look or work the same way. Your own ideas, channels, platforms and design changes are welcome. Agree on shared behavior before merging changes that affect both installations.

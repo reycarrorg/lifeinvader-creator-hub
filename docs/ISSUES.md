@@ -2,7 +2,7 @@
 
 ## 2026-12-26 - Film Roll import failure handling
 
-[PR #17](https://github.com/reycarrorg/lifeinvader-creator-hub/pull/17) addresses imports that saved a caption as a clip, reported success despite failed source-root setup, or left a new file behind when SQLite rejected a row. The focused tests cover retry and preservation of prior files. A crash or an unsuccessful cleanup can still leave a file. Source folder and profile setup can persist after a failed clip insert. Preserve existing files when investigating [#18](https://github.com/reycarrorg/lifeinvader-creator-hub/issues/18).
+[PR #17](https://github.com/reycarrorg/lifeinvader-creator-hub/pull/17) addresses imports that saved a caption as a clip, reported success despite failed source-root setup, or left a new file behind when SQLite rejected a row. The focused tests cover retry and preservation of prior files. A crash or an unsuccessful cleanup can still leave a file. Source settings, profile activation and clip registration now roll back together. An empty fallback directory can remain. Synthetic source checks failed when the scratch checkout used a virtual workspace drive. They passed from a local Windows directory. Keep those source checks intact and verify support for the chosen storage provider before relying on it. Preserve existing files when investigating [#18](https://github.com/reycarrorg/lifeinvader-creator-hub/issues/18).
 
 ## Changed — Snapmatic local-file imports
 

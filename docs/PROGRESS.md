@@ -4,7 +4,9 @@
 
 [PR #17](https://github.com/reycarrorg/lifeinvader-creator-hub/pull/17) now reads the named video even when text fields arrive first. A second file field, a missing filename and unsupported extensions fail before the importer creates a drop. When registration fails, the importer attempts to remove only the file it just created. Root setup errors propagate to the caller.
 
-Four Windows regression tests reproduced failures before the corresponding fixes. All four passed with the local Axum route, synthetic byte strings and a disposable SQLite database. Run `cargo test --offline --locked --features snapmatic-hud --bin lifeinvader_hub -- import_tests` with cached dependencies. These cases exercise form handling and persistence. They do not decode media or verify the entire application.
+A second pass reproduced three failures involving the first import, an archived profile and an unavailable source folder. File synchronization now happens before a short transaction rechecks the configured root and commits the root, profile and clip together. Ignored inserts also fail cleanly. A failed request cannot repurpose a previous insert ID.
+
+All eight import tests passed with synthetic data and a disposable SQLite database. The broader locked offline Windows test run passed 88 cases from a local directory, with four ignored and one native interpreter case filtered. The virtual workspace drive produced source resolution errors. The local run does not establish virtual-drive compatibility. Run `cargo test --offline --locked --features snapmatic-hud --bin lifeinvader_hub -- import_tests` with cached dependencies. These cases exercise form handling and persistence. They do not decode media or verify the entire application.
 
 ## 2026-11-21 — Snapmatic Windows setup and local imports
 
