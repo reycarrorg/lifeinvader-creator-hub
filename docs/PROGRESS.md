@@ -1,5 +1,11 @@
 # Project progress
 
+## 2026-12-26 - Film Roll import recovery
+
+[PR #17](https://github.com/reycarrorg/lifeinvader-creator-hub/pull/17) now reads the named video even when text fields arrive first. A second file field, a missing filename and unsupported extensions fail before the importer creates a drop. When registration fails, the importer attempts to remove only the file it just created. Root setup errors propagate to the caller.
+
+Four Windows regression tests reproduced failures before the corresponding fixes. All four passed with the local Axum route, synthetic byte strings and a disposable SQLite database. Run `cargo test --offline --locked --features snapmatic-hud --bin lifeinvader_hub -- import_tests` with cached dependencies. These cases exercise form handling and persistence. They do not decode media or verify the entire application.
+
 ## 2026-11-21 — Snapmatic Windows setup and local imports
 
 Review: https://github.com/reycarrorg/lifeinvader-creator-hub/pull/17.

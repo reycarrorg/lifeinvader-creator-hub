@@ -3590,36 +3590,41 @@ pub(crate) async fn import_file(
     State(app): State<App>,
     mut multipart: axum::extract::Multipart,
 ) -> ApiResult<Json<Value>> {
-    let mut orig_name = String::new();
-    let mut bytes_vec: Option<Vec<u8>> = None;
+    // Form metadata may arrive before the file. Finish parsing before
+    // creating the source or touching disk so ambiguous uploads fail cleanly.
+    let mut upload = None;
     while let Some(field) = multipart
         .next_field()
         .await
         .map_err(|_| bad("Invalid multipart upload."))?
     {
-        if field.name() == Some("file") || bytes_vec.is_none() {
-            if let Some(fname) = field.file_name() {
-                orig_name = fname.to_owned();
-            }
-            let data = field
-                .bytes()
-                .await
-                .map_err(|_| bad("Could not read uploaded video file (max 250 MiB)."))?;
-            if data.is_empty() || data.len() > 250 * 1024 * 1024 {
-                return Err(bad("Dropped video must be between 1 byte and 250 MiB."));
-            }
-            bytes_vec = Some(data.to_vec());
-            break;
+        if field.name() != Some("file") {
+            continue;
         }
+        if upload.is_some() {
+            return Err(bad("Drop one video file at a time."));
+        }
+        let name = field
+            .file_name()
+            .ok_or_else(|| bad("The video needs a filename."))?
+            .to_owned();
+        let bytes = field
+            .bytes()
+            .await
+            .map_err(|_| bad("Could not read uploaded video file (max 250 MiB)."))?;
+        if bytes.is_empty() || bytes.len() > 250 * 1024 * 1024 {
+            return Err(bad("Dropped video must be between 1 byte and 250 MiB."));
+        }
+        upload = Some((name, bytes));
     }
-    let Some(data) = bytes_vec else {
+    let Some((orig_name, data)) = upload else {
         return Err(bad("Drop an .mp4, .mov, .mkv, or .webm video file."));
     };
     let ext = Path::new(&orig_name)
         .extension()
         .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_else(|| "mp4".to_owned());
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     if !matches!(ext.as_str(), "mp4" | "mov" | "mkv" | "webm") {
         return Err(bad("Unsupported video format. Drop .mp4, .mov, .mkv, or .webm."));
     }
@@ -3635,11 +3640,11 @@ pub(crate) async fn import_file(
         let cfg = source::config(&db).map_err(internal)?;
         let root = if cfg.root.trim().is_empty() {
             let fallback = app.media.join("sources");
-            let _ = std::fs::create_dir_all(&fallback);
-            let _ = db.execute(
+            std::fs::create_dir_all(&fallback).map_err(internal)?;
+            db.execute(
                 "INSERT INTO settings(key, value) VALUES('source_root', ?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 [fallback.to_string_lossy().as_ref()],
-            );
+            ).map_err(internal)?;
             fallback
         } else {
             PathBuf::from(&cfg.root)
@@ -3653,10 +3658,10 @@ pub(crate) async fn import_file(
             .optional()
             .map_err(internal)?;
         let sid = if let Some(id) = existing_id {
-            let _ = db.execute(
+            db.execute(
                 "UPDATE profiles SET archived=0, source_folder='Snapmatic Drops' WHERE id=?1",
                 [id],
-            );
+            ).map_err(internal)?;
             id
         } else {
             db.execute(
@@ -3679,19 +3684,36 @@ pub(crate) async fn import_file(
     let dest = drops_dir.join(&file_name);
     let written_bytes = data.len() as u64;
     use std::io::Write;
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&dest).map_err(internal)?;
-    file.write_all(&data).map_err(internal)?;
-
+    // Only clean up a file we created. Close the handle before removal
+    // so failed writes and database inserts can be retried on Windows.
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&dest)
+        .map_err(internal)?;
     let relative_path = format!("Snapmatic Drops/{file_name}");
     let clip_id = stable_id(source_id, &relative_path);
-    {
+    let save = (|| -> ApiResult<()> {
+        file.write_all(&data).map_err(internal)?;
+        file.sync_all().map_err(internal)?;
+        drop(file);
         let db = app.db.lock().map_err(internal)?;
-        db.execute(
-            "INSERT OR REPLACE INTO workspace_film_roll(clip_id, source_id, path, title, description, bytes, added_at, review_state)
+        let inserted = db.execute(
+            "INSERT INTO workspace_film_roll(clip_id, source_id, path, title, description, bytes, added_at, review_state)
              VALUES(?1, ?2, ?3, ?4, '', ?5, unixepoch(), 'pending_review')",
             params![clip_id, source_id, relative_path, clean_title, written_bytes as i64],
         )
         .map_err(internal)?;
+        if inserted != 1 {
+            return Err(internal("The local clip was not registered."));
+        }
+        Ok(())
+    })();
+    if let Err(error) = save {
+        if let Err(cleanup) = std::fs::remove_file(&dest) {
+            eprintln!("Could not remove the incomplete local import: {cleanup}");
+        }
+        return Err(error);
     }
 
     Ok(Json(json!({
@@ -3701,3 +3723,6 @@ pub(crate) async fn import_file(
         "bytes": written_bytes
     })))
 }
+
+#[cfg(test)]
+mod import_tests;
