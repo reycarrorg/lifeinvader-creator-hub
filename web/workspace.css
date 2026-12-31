@@ -920,6 +920,17 @@ a:hover {
   opacity: 0.8;
 }
 
+#preview-message {
+  display: grid;
+  gap: 6px;
+  padding: 0 10px;
+  text-align: center;
+}
+
+#preview-retry {
+  pointer-events: auto;
+}
+
 .view-shell:has(.p5-compare:not([hidden])) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

@@ -788,6 +788,10 @@ async fn metadata(
 }
 async fn owner_review_policy(request: axum::extract::Request,next:axum::middleware::Next)->axum::response::Response {
     let target=request.uri().path();
+    let generated_preview = matches!(
+        request.extensions().get::<axum::extract::MatchedPath>().map(|route| route.as_str()),
+        Some("/api/workspace/local-preview" | "/api/workspace/local-preview/{id}/video")
+    );
     let lifeinvader_local=target=="/api/items"||target.starts_with("/api/items/")
         ||target=="/api/profiles"||target.starts_with("/api/profiles/")
         ||target=="/api/categories"||target.starts_with("/api/categories/")
@@ -806,9 +810,9 @@ async fn owner_review_policy(request: axum::extract::Request,next:axum::middlewa
         ||target.starts_with("/api/oauth/")
         ||target=="/api/workspace/triage"||target=="/api/controller/ui-lifetime"
         ||(target.starts_with("/api/clips/")&&(target.ends_with("/draft")||target.ends_with("/platform-draft")));
-    if target.starts_with("/api/")&&((request.method()!=axum::http::Method::GET&&request.method()!=axum::http::Method::HEAD&&!workspace_local)
+    if generated_preview || (target.starts_with("/api/")&&((request.method()!=axum::http::Method::GET&&request.method()!=axum::http::Method::HEAD&&!workspace_local)
         ||target.starts_with("/api/posting-handoff")
-        ||target.starts_with("/api/controller/youtube")||target.starts_with("/api/controller/instagram")||target.starts_with("/api/controller/tiktok")){
+        ||target.starts_with("/api/controller/youtube")||target.starts_with("/api/controller/instagram")||target.starts_with("/api/controller/tiktok"))){
         return (axum::http::StatusCode::FORBIDDEN,Json(serde_json::json!({"reason":"owner_review_local_only","publishing_enabled":false}))).into_response();
     }
     next.run(request).await

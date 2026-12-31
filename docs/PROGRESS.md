@@ -1,5 +1,21 @@
 # Project progress
 
+## 2026-12-31 — Film Roll playback recovery
+
+An imported clip stays in Film Roll when its file is unavailable. Restore the file in `Snapmatic Drops` and click
+**Retry original** to load the same clip. An existing MP4 export has its own playback control and can be opened while
+the original is unavailable. Generated NVENC previews are held in owner review.
+
+**Retry import** sends the same attempt ID after an unconfirmed upload. Selecting the same file after reopening the
+same app browser profile also reuses a pending attempt. The import receipt is committed with the Film Roll record,
+so a lost response can return the existing clip. A new, confirmed import uses a fresh attempt.
+
+The Windows MSVC debug build, 11 Film Roll Rust tests, and six JavaScript playback and upload cases passed. They cover
+the owner-review route hold, missing and restored original bytes, separate export routing, SQLite reopen, concurrent
+retries, and selection changes during loading. Replay with `cargo test --locked --offline --features snapmatic-hud
+--bin lifeinvader_hub import_tests -- --test-threads=1` and `node tests/workspace-original-recovery.cjs`.
+The desktop player and virtual source folders remain open. [#18](https://github.com/reycarrorg/lifeinvader-creator-hub/issues/18)
+
 ## 2026-12-26 - Film Roll import recovery
 
 [PR #17](https://github.com/reycarrorg/lifeinvader-creator-hub/pull/17) now reads the named video even when text fields arrive first. A second file field, a missing filename and unsupported extensions fail before the importer creates a drop. When registration fails, the importer attempts to remove only the file it just created. Root setup errors propagate to the caller.

@@ -298,34 +298,73 @@ bindTrimLimitSnap('trim-limit-59', 59, '59s YouTube Short sweet-spot');
 bindTrimLimitSnap('trim-limit-89', 89, '89s Instagram Reels sweet-spot');
 
 // 8. Drag-and-Drop Local Video Intake Into Viewfinder (+ Drop MP4 button)
+let importInProgress = false, retryImport = null;
+
+async function importStorageKey(file) {
+ const identity = JSON.stringify([file.name, file.size, file.lastModified]);
+ const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity));
+ return 'snapmatic-import:' + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 async function importLocalVideoFile(file) {
- if (!file) return;
+ if (!file || importInProgress) return;
  const ext = (file.name.split('.').pop() || '').toLowerCase();
  if (!['mp4', 'mov', 'mkv', 'webm'].includes(ext)) {
   app().note('Supported video formats: .mp4, .mov, .mkv, .webm');
   return;
  }
+ importInProgress = true;
+ $('roll-import-recovery').hidden = true;
+ let storageKey, attemptId, confirmed = false, retryable = true;
  app().note('Importing "' + file.name + '" into Film Roll…');
  try {
+  storageKey = await importStorageKey(file);
+  attemptId = retryImport?.file === file ? retryImport.attemptId : null;
+  try { attemptId ||= localStorage.getItem(storageKey); } catch {}
+  attemptId ||= crypto.randomUUID();
+  try { localStorage.setItem(storageKey, attemptId); } catch {}
   const fd = new FormData();
   fd.append('file', file, file.name);
-  const resp = await fetch('/api/workspace/film-roll/import-file', { method: 'POST', credentials: 'same-origin', body: fd });
+  const resp = await fetch('/api/workspace/film-roll/import-file', {
+   method: 'POST', credentials: 'same-origin', headers: {'Idempotency-Key': attemptId}, body: fd
+  });
   if (!resp.ok) {
    const txt = (await resp.text()).trim();
    let msg = txt || 'Import failed.';
    try { const j = JSON.parse(txt); msg = j.reason || j.error || msg; } catch {}
+   retryable = resp.status >= 500 || msg === 'Source folder changed. Retry the import.';
    throw Error(msg);
   }
   const r = await resp.json();
+  if (typeof r.clip_id !== 'string') throw Error('Could not confirm the imported clip.');
+  confirmed = true;
+  try { localStorage.removeItem(storageKey); } catch {}
+  retryImport = null;
   await app().reload();
   app().refreshLocalStatus();
   const hit = app().getItems().find(x => x.clip_id === r.clip_id);
   if (hit) { app().showView('studio', true); app().select(hit); }
-  app().note('Imported "' + (r.title || file.name) + '" (' + ((r.bytes || 0) / 1048576).toFixed(1) + ' MiB) into Film Roll!');
+  app().note('Imported "' + (r.title || file.name) + '" into Film Roll.');
  } catch (e) {
-  app().note('Video import failed: ' + e.message);
+  if (confirmed) {
+   app().note('Import saved. Open the clip from Film Roll.');
+  } else if (attemptId && retryable) {
+   retryImport = {file, attemptId};
+   $('roll-import-status').textContent = 'Could not confirm the import. Retry to recover the same attempt.';
+   $('roll-import-recovery').hidden = false;
+   app().note(e.message);
+  } else {
+   try { if (storageKey) localStorage.removeItem(storageKey); } catch {}
+   retryImport = null;
+   app().note('Video import failed. ' + e.message);
+  }
+ } finally {
+  importInProgress = false;
  }
 }
+$('roll-import-retry').onclick = () => {
+ if (retryImport) return importLocalVideoFile(retryImport.file);
+};
 if ($('roll-drop-input')) {
  $('roll-drop-input').onchange = e => {
   const f = e.currentTarget.files?.[0];

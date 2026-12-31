@@ -1,12 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-generated-preview="off">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Snapmatic · Vice Creator Studio</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/workspace.css">
   <script src="/workspace-platform-draft.js" defer></script>
   <script src="/workspace-edit.js" defer></script>
@@ -109,6 +106,10 @@
           <label class="mini-btn file-btn" title="Import local MP4/MOV/MKV/WebM (or drag &amp; drop onto Viewfinder)">+ Drop MP4<input id="roll-drop-input" type="file" accept=".mp4,.mov,.mkv,.webm,video/*" hidden></label>
         </div>
         <p id="roll-count">Loading indexed clips…</p>
+        <div id="roll-import-recovery" hidden>
+          <p id="roll-import-status" role="status"></p>
+          <button type="button" id="roll-import-retry" class="mini-btn">Retry import</button>
+        </div>
       </header>
       <div class="rail-search">
         <input id="roll-search" type="search" placeholder="Search Film Roll…" aria-label="Search Film Roll clips" class="transition-all duration-200">
@@ -186,8 +187,11 @@
           </div>
           <div id="empty" class="overlay-empty">
             <b>＋</b>
-            <span>SELECT A CLIP</span>
-            <small>SNAPMATIC PREVIEW MONITOR</small>
+            <div id="preview-message" role="status">
+              <span>SELECT A CLIP</span>
+              <small>SNAPMATIC PREVIEW MONITOR</small>
+            </div>
+            <button type="button" id="preview-retry" class="mini-btn" hidden>Retry original</button>
           </div>
           <div class="grid" id="grid" hidden aria-hidden="true"></div>
           <div id="zones" class="zones" hidden aria-hidden="true"><span id="zone-label"></span></div>
@@ -267,6 +271,7 @@
         <h2 id="inspect-title" class="font-display">Studio Controls</h2>
         <p id="inspect-description" class="muted" hidden></p>
         <p id="inspect-state">No clip selected</p>
+        <p id="generated-preview-status" class="muted" hidden>Generated previews are unavailable in owner review. Film Roll originals and saved exports play locally.</p>
       </header>
 
       <div class="inspector-tabs" id="inspector-tabs" role="tablist" aria-label="Studio control sections">

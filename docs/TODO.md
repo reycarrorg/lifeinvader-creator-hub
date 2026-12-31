@@ -2,6 +2,7 @@
 
 - [x] Validate the named Film Roll video field before saving, preserve same-name imports and clean up a new file after a failed insert. See [#17](https://github.com/reycarrorg/lifeinvader-creator-hub/pull/17).
 - [x] Commit source defaults, profile changes and clip registration in one SQLite transaction. Verify that failures leave the archived profile intact.
+- [x] Keep unavailable imports visible, offer **Retry original**, and resume an interrupted import with its original attempt ID.
 - [ ] Verify compatibility with virtual or unavailable source folders while retaining the same path checks as playback.
 - [ ] Recheck [#18](https://github.com/reycarrorg/lifeinvader-creator-hub/issues/18) with an owned clip on Windows, including preview, export, restart and recovery from interrupted imports.
 
