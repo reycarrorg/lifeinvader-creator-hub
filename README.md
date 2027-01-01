@@ -1,25 +1,38 @@
-# Lifeinvader Creator Hub
+<div align="center">
+  <h1>Lifeinvader Creator Hub</h1>
+  <p><strong>Organize local media, compare queues and keep track of what you have posted.</strong></p>
+  <p>Rust · SQLite · Local browser interface · Manual posting</p>
+  <p><a href="#first-walkthrough">First walkthrough</a> · <a href="#what-works">What works</a> · <a href="#windows-setup">Windows setup</a> · <a href="#content-and-duplicates">Content and duplicates</a> · <a href="#data-and-security">Data and security</a> · <a href="#tests">Tests</a></p>
+</div>
+
+## First walkthrough
+
+1. Follow [Windows setup](#windows-setup) using a disposable workspace. Keep the service on its local address, `127.0.0.1:3847`.
+2. Use a fictional profile and a small set of your own local test files. Keep the source folder separate from the profile that will use the content.
+3. Inspect the library, compare two similar items and check their source details before adding one to a queue. Reopen the workspace and confirm the item and its order are still there.
+4. Stop before posting. Marking something seen, putting it in a queue and publishing it are separate actions.
+
+| If you are reviewing… | Read |
+| --- | --- |
+| Which copy of a file to keep | [Content and duplicates](#content-and-duplicates) |
+| A missing thumbnail | [Preview cache](#macos-generated-preview-cache) and the [preview restoration proposal](https://github.com/reycarrorg/lifeinvader-creator-hub/pull/21) |
+| A code change | [Collaboration guide](docs/COLLABORATION.md), [known issues](docs/ISSUES.md) and the [test list](#tests) |
+
+### Project overview
 
 A local desktop-style content hub built with Rust, SQLite, and a browser interface. Organize posting profiles and content sources into categories, browse locally downloaded media, and track a manual posting workflow.
 
-## Development checkpoint — 2026-12-24
+## Development checkpoint — 2026-12-25
 
-Snapmatic development is tracked in this existing canonical repository. Local workflow/import smoke and 81 Rust tests reportedly passed (one filtered). Native-process interpreter verification, source permission boundaries, packaging and review-ready outputs remain gates; current public repository and local changes are distinct.
+Snapmatic development is tracked in this existing repository. On the isolated [PR #17](https://github.com/reycarrorg/lifeinvader-creator-hub/pull/17) checkpoint, controller-store checks passed 9/9 and a SQLite reopen fixture passed 1/1, covering metadata/order, deduplication and preservation of pending state. The worker reported additional synthetic Rust coverage; native-process acceptance is still distinct and was not established by these checks.
 
-- [Current development record and complete open issue/PR inventory](docs/DEVELOPMENT_CHECKPOINT_2026-12-24.md)
-- [Issues (2 open at checkpoint)](https://github.com/reycarrorg/lifeinvader-creator-hub/issues)
-- [Pull requests (2 open at checkpoint)](https://github.com/reycarrorg/lifeinvader-creator-hub/pulls)
+- [December 24 development record](docs/DEVELOPMENT_CHECKPOINT_2026-12-24.md)
+- [#18 — native import and processing smoke](https://github.com/reycarrorg/lifeinvader-creator-hub/issues/18)
+- [#19 — workflow milestones and release gates](https://github.com/reycarrorg/lifeinvader-creator-hub/issues/19)
+- [PR #16 — clipping and portable review build proposal](https://github.com/reycarrorg/lifeinvader-creator-hub/pull/16)
+- [Issues](https://github.com/reycarrorg/lifeinvader-creator-hub/issues) · [Pull requests](https://github.com/reycarrorg/lifeinvader-creator-hub/pulls)
 
-### Remaining acceptance work
-
-- [#19: Document Snapmatic workflow milestones and release gates](https://github.com/reycarrorg/lifeinvader-creator-hub/issues/19)
-- [#18: Validate single-host native import and processing smoke test](https://github.com/reycarrorg/lifeinvader-creator-hub/issues/18)
-
-### Pull request review
-
-2 open pull requests (including 1 draft). Review individually against the current development checkpoint; open does not mean approved or merged.
-
-Project goals prioritize local processing, privacy, transparent source, performance and practical quality-of-life improvements where applicable. Installation and usage instructions below describe the repository's verified or documented baseline; local work and pending reviews are not a consumer-ready release. Existing licenses and third-party notices continue to apply.
+Keep local archives, credentials, and media out of Git. Native interpreter validation, package verification, provider permissions and manual posting approval remain separate gates; no automatic external publishing or release is claimed.
 
 ## What works
 
