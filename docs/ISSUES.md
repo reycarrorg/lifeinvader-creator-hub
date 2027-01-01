@@ -3,10 +3,12 @@
 ## Changed — Recovery from unavailable Film Roll imports
 
 **Retry original** plays the existing Film Roll record after its file returns. An import request can use an attempt ID
-to recover its saved receipt if the response is lost. Recovering the receipt requires the same file name and bytes. A
-process exit between creating the file and registering the clip can still leave an unregistered file. A subsequent retry
-creates at most one Film Roll record for the attempt. Desktop playback, full restart and virtual-drive behavior remain
-open in [#18](https://github.com/reycarrorg/lifeinvader-creator-hub/issues/18).
+to recover the same completed copy after the process exits or to retrieve its saved receipt if the response is lost.
+Recovery requires the same file name and bytes. The restart prompt uses the pending ID saved in the app's browser
+profile. Selecting different bytes keeps the pending ID. If the reserved copy on disk differs or is incomplete, the
+retry writes to a fresh path and preserves the existing file. Earlier imports with no saved attempt or reservation require
+separate review. Desktop playback, packaged launch and virtual-drive behavior remain open in
+[#18](https://github.com/reycarrorg/lifeinvader-creator-hub/issues/18).
 
 ## 2026-12-26 - Film Roll import failure handling
 

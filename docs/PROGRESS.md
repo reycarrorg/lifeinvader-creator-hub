@@ -1,5 +1,21 @@
 # Project progress
 
+## 2027-01-01 — Recover a completed Film Roll copy after a process exit
+
+Film Roll reserves the destination in SQLite before copying a keyed import. If the process exits before registration,
+retrying the same file opens the reserved copy and checks its bytes. A complete copy is reused. A partial or different
+file stays in place and the retry gets a new destination. A separate import attempt still creates a separate clip.
+
+After reopening the app in the same browser profile, Film Roll offers **Choose video to resume** for a remembered
+attempt. Selecting a different file leaves the pending import in place. If the selected file has matching metadata but
+different bytes, Film Roll keeps the attempt ID so the original can still recover.
+
+An isolated Windows test process exited after syncing the synthetic video and before registration. A fresh process and
+an overlapping retry resolved to the same copy and one receipt. A second case preserved changed bytes at the reserved
+path, recovered the original upload to a new path, and registered a separate intentional import. A server-only restart
+on Windows exercised the served recovery prompt and verified the original stream bytes and the preserved attempt ID.
+The focused Film Roll and JavaScript suites also passed. Desktop playback, export encoding and virtual drives remain open.
+
 ## 2026-12-31 — Film Roll playback recovery
 
 An imported clip stays in Film Roll when its file is unavailable. Restore the file in `Snapmatic Drops` and click

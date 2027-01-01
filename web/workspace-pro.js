@@ -299,14 +299,29 @@ bindTrimLimitSnap('trim-limit-89', 89, '89s Instagram Reels sweet-spot');
 
 // 8. Drag-and-Drop Local Video Intake Into Viewfinder (+ Drop MP4 button)
 let importInProgress = false, retryImport = null;
+const importKeyPrefix = 'snapmatic-import:';
 
 async function importStorageKey(file) {
  const identity = JSON.stringify([file.name, file.size, file.lastModified]);
  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity));
- return 'snapmatic-import:' + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+ return importKeyPrefix + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function importLocalVideoFile(file) {
+function showImportRecovery(message) {
+ let pending = Boolean(retryImport);
+ try {
+  for (let i = 0; !pending && i < localStorage.length; i++) {
+   const key = localStorage.key(i);
+   pending = Boolean(key?.startsWith(importKeyPrefix) && localStorage.getItem(key));
+  }
+ } catch {}
+ $('roll-import-recovery').hidden = !pending;
+ if (!pending) return;
+ $('roll-import-retry').textContent = retryImport ? 'Retry import' : 'Choose video to resume';
+ $('roll-import-status').textContent = message || 'Choose the same video to resume a pending import.';
+}
+
+async function importLocalVideoFile(file, resumeOnly = false) {
  if (!file || importInProgress) return;
  const ext = (file.name.split('.').pop() || '').toLowerCase();
  if (!['mp4', 'mov', 'mkv', 'webm'].includes(ext)) {
@@ -315,14 +330,18 @@ async function importLocalVideoFile(file) {
  }
  importInProgress = true;
  $('roll-import-recovery').hidden = true;
- let storageKey, attemptId, confirmed = false, retryable = true;
- app().note('Importing "' + file.name + '" into Film Roll…');
+ let storageKey, attemptId, recoveryMessage, confirmed = false, retryable = true;
  try {
   storageKey = await importStorageKey(file);
   attemptId = retryImport?.file === file ? retryImport.attemptId : null;
   try { attemptId ||= localStorage.getItem(storageKey); } catch {}
+  if (resumeOnly && !attemptId) {
+   recoveryMessage = 'Choose the video originally selected for this import.';
+   return;
+  }
   attemptId ||= crypto.randomUUID();
   try { localStorage.setItem(storageKey, attemptId); } catch {}
+  app().note('Importing "' + file.name + '" into Film Roll…');
   const fd = new FormData();
   fd.append('file', file, file.name);
   const resp = await fetch('/api/workspace/film-roll/import-file', {
@@ -332,6 +351,11 @@ async function importLocalVideoFile(file) {
    const txt = (await resp.text()).trim();
    let msg = txt || 'Import failed.';
    try { const j = JSON.parse(txt); msg = j.reason || j.error || msg; } catch {}
+   if (resp.status === 409 && msg === 'This import attempt belongs to a different file.') {
+    retryImport = null;
+    recoveryMessage = 'This file differs from the pending import. Choose the original video to resume.';
+    return;
+   }
    retryable = resp.status >= 500 || msg === 'Source folder changed. Retry the import.';
    throw Error(msg);
   }
@@ -350,8 +374,7 @@ async function importLocalVideoFile(file) {
    app().note('Import saved. Open the clip from Film Roll.');
   } else if (attemptId && retryable) {
    retryImport = {file, attemptId};
-   $('roll-import-status').textContent = 'Could not confirm the import. Retry to recover the same attempt.';
-   $('roll-import-recovery').hidden = false;
+   recoveryMessage = 'Could not confirm the import. Retry to recover the same attempt.';
    app().note(e.message);
   } else {
    try { if (storageKey) localStorage.removeItem(storageKey); } catch {}
@@ -360,11 +383,19 @@ async function importLocalVideoFile(file) {
   }
  } finally {
   importInProgress = false;
+  showImportRecovery(recoveryMessage);
  }
 }
 $('roll-import-retry').onclick = () => {
  if (retryImport) return importLocalVideoFile(retryImport.file);
+ $('roll-import-resume-file').click();
 };
+$('roll-import-resume-file').onchange = e => {
+ const input = e.currentTarget, file = input.files?.[0];
+ input.value = '';
+ if (file) return importLocalVideoFile(file, true);
+};
+showImportRecovery();
 if ($('roll-drop-input')) {
  $('roll-drop-input').onchange = e => {
   const f = e.currentTarget.files?.[0];

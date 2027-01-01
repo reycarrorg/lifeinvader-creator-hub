@@ -15,6 +15,10 @@ impl Fixture {
     fn with_storage(persistent: bool) -> Self {
         let root = std::env::temp_dir().join(format!("film-roll-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&root).unwrap();
+        Self::at(root, persistent)
+    }
+
+    fn at(root: PathBuf, persistent: bool) -> Self {
         let db = if persistent {
             Connection::open(root.join("film-roll.sqlite3")).unwrap()
         } else {
@@ -312,6 +316,117 @@ async fn concurrent_retries_register_one_file_and_clip() {
     assert_eq!(body_json(first).await, body_json(second).await);
     assert_eq!(f.clips().len(), 1);
     assert_eq!(std::fs::read_dir(f.drops()).unwrap().count(), 1);
+}
+
+const PROCESS_FIXTURE: &str = "SNAPMATIC_IMPORT_PROCESS_TEST_ROOT";
+const PROCESS_EXIT: &str = "SNAPMATIC_IMPORT_PROCESS_TEST_EXIT";
+const COPY_COMPLETE: i32 = 72;
+
+pub(super) fn exit_after_copy(app: &App) {
+    if std::env::var_os(PROCESS_FIXTURE).is_some_and(|root| PathBuf::from(root) == app.media)
+        && std::env::var_os(PROCESS_EXIT).is_some()
+    {
+        // Bypass unwinding, like a process stopped after syncing the video.
+        std::process::exit(COPY_COMPLETE);
+    }
+}
+
+#[tokio::test]
+#[ignore = "subprocess fixture for process_exit_after_copy_reuses_the_same_file"]
+async fn import_process_fixture() {
+    let root = PathBuf::from(std::env::var_os(PROCESS_FIXTURE).unwrap());
+    let f = std::mem::ManuallyDrop::new(Fixture::at(root, true));
+    let response = review_router(&f).oneshot(sample_upload(SAMPLE, REQUEST_ID)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+fn import_process(root: &Path, stop_after_copy: bool) -> std::process::Command {
+    let mut process = std::process::Command::new(std::env::current_exe().unwrap());
+    process.args(["--exact", "workspace_film_roll::import_tests::import_process_fixture", "--ignored", "--test-threads=1"])
+        .env(PROCESS_FIXTURE, root)
+        .env_remove(PROCESS_EXIT);
+    if stop_after_copy {
+        process.env(PROCESS_EXIT, "1");
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        process.creation_flags(0x08000000);
+    }
+    process
+}
+
+#[tokio::test]
+async fn process_exit_after_copy_reuses_the_same_file() {
+    let f = Fixture::with_storage(true);
+    let drops = f.drops();
+    std::fs::create_dir_all(&drops).unwrap();
+    let unrelated = drops.join("existing.mp4");
+    std::fs::write(&unrelated, b"independent pre-existing content").unwrap();
+
+    let stopped = import_process(&f.root, true).output().unwrap();
+    assert_eq!(stopped.status.code(), Some(COPY_COMPLETE), "{}", String::from_utf8_lossy(&stopped.stdout));
+    assert!(f.clips().is_empty());
+    let copied = std::fs::read_dir(&drops).unwrap().map(|entry| entry.unwrap().path())
+        .find(|path| path != &unrelated).expect("the upload synced its file before stopping");
+    assert_eq!(std::fs::read(&copied).unwrap(), SAMPLE);
+
+    let child = import_process(&f.root, false)
+        .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let retried = review_router(&f).oneshot(sample_upload(SAMPLE, REQUEST_ID)).await.unwrap();
+    let resumed = child.wait_with_output().unwrap();
+    assert_eq!(retried.status(), StatusCode::OK);
+    let retry_receipt = body_json(retried).await;
+    assert!(resumed.status.success(), "{}", String::from_utf8_lossy(&resumed.stdout));
+    f.reopen();
+    let clips = f.clips();
+    assert_eq!(clips.len(), 1);
+    assert_eq!(f.root.join("sources").join(&clips[0]), copied);
+    assert_eq!(retry_receipt["file_name"].as_str(), copied.file_name().and_then(|name| name.to_str()));
+    assert_eq!(std::fs::read_dir(&drops).unwrap().count(), 2);
+    assert_eq!(std::fs::read(&copied).unwrap(), SAMPLE);
+    assert_eq!(std::fs::read(unrelated).unwrap(), b"independent pre-existing content");
+
+    let db = f.app.db.lock().unwrap();
+    let counts: (u32, u32) = db.query_row(
+        "SELECT (SELECT count(*) FROM workspace_pending_imports), (SELECT count(*) FROM workspace_import_receipts)",
+        [], |row| Ok((row.get(0)?, row.get(1)?)),
+    ).unwrap();
+    assert_eq!(counts, (0, 1));
+}
+
+#[tokio::test]
+async fn occupied_pending_path_is_preserved_and_a_new_import_stays_distinct() {
+    let f = Fixture::with_storage(true);
+    let stopped = import_process(&f.root, true).output().unwrap();
+    assert_eq!(stopped.status.code(), Some(COPY_COMPLETE));
+    let reserved = std::fs::read_dir(f.drops()).unwrap().next().unwrap().unwrap().path();
+    let mut occupied = SAMPLE.to_vec();
+    occupied[100] ^= 1;
+    std::fs::write(&reserved, &occupied).unwrap();
+    f.reopen();
+    let router = review_router(&f);
+
+    let conflict = router.clone().oneshot(sample_upload(&occupied, REQUEST_ID)).await.unwrap();
+    assert_eq!(conflict.status(), StatusCode::CONFLICT);
+    assert!(f.clips().is_empty());
+    assert_eq!(std::fs::read(&reserved).unwrap(), occupied);
+
+    let recovery = router.clone().oneshot(sample_upload(SAMPLE, REQUEST_ID)).await.unwrap();
+    assert_eq!(recovery.status(), StatusCode::OK);
+    let recovery = body_json(recovery).await;
+    assert_ne!(recovery["file_name"].as_str(), reserved.file_name().and_then(|name| name.to_str()));
+    assert_eq!(std::fs::read(&reserved).unwrap(), occupied);
+
+    let independent = router.oneshot(sample_upload(SAMPLE, "b8732e07-2eb3-41b3-a393-c4c89346d873")).await.unwrap();
+    assert_eq!(independent.status(), StatusCode::OK);
+    let independent = body_json(independent).await;
+    assert_ne!(independent["clip_id"], recovery["clip_id"]);
+    assert_eq!(std::fs::read_dir(f.drops()).unwrap().count(), 3);
+    for path in f.clips() {
+        assert_eq!(std::fs::read(f.root.join("sources").join(path)).unwrap(), SAMPLE);
+    }
+    assert_eq!(std::fs::read(&reserved).unwrap(), occupied);
 }
 
 #[tokio::test]

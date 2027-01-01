@@ -166,7 +166,10 @@ function importer(storage, fetch) {
  const $ = dom();
  const context = vm.createContext({
   $, crypto: webcrypto, TextEncoder,
-  localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key)},
+  localStorage: {
+   get length() { return storage.size; }, key: index => [...storage.keys()][index],
+   getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key)
+  },
   fetch, FormData: class { append() {} },
   app: () => ({note() {}, async reload() {}, refreshLocalStatus() {}, getItems: () => []})
  });
@@ -209,4 +212,32 @@ test('the Retry import button resubmits the same attempt and clears the prompt a
  assert.match(attempts[0], /^[0-9a-f-]{36}$/);
  assert.deepEqual(attempts, [attempts[0], attempts[0]]);
  assert.equal(ui.$('roll-import-recovery').hidden, true);
+});
+
+test('reopening prompts for the original video and preserves the attempt after a conflict', async () => {
+ const storage = new Map(), attempts = [];
+ const file = {name: 'sample.mp4', size: 7231, lastModified: 1000};
+ const request = async (url, options) => {
+  assert.equal(url, '/api/workspace/film-roll/import-file');
+  attempts.push(options.headers['Idempotency-Key']);
+  if (attempts.length === 1) throw Error('App closed');
+  if (attempts.length === 2) return {ok: false, status: 409, async text() {
+   return 'This import attempt belongs to a different file.';
+  }};
+  return {ok: true, async json() { return {clip_id: 'existing-original'}; }};
+ };
+ await importer(storage, request).submit(file);
+ const reopened = importer(storage, request);
+ assert.equal(reopened.$('roll-import-recovery').hidden, false);
+ assert.equal(reopened.$('roll-import-retry').textContent, 'Choose video to resume');
+ const choose = reopened.$('roll-import-resume-file').onchange;
+ await choose({currentTarget: {files: [{...file, name: 'different.mp4'}]}});
+ assert.equal(attempts.length, 1);
+ await choose({currentTarget: {files: [file]}});
+ assert.equal(storage.size, 1);
+ assert.equal(reopened.$('roll-import-recovery').hidden, false);
+ await choose({currentTarget: {files: [file]}});
+ assert.deepEqual(attempts, [attempts[0], attempts[0], attempts[0]]);
+ assert.equal(storage.size, 0);
+ assert.equal(reopened.$('roll-import-recovery').hidden, true);
 });
