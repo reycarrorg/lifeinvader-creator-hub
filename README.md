@@ -1,4 +1,24 @@
-# Lifeinvader Creator Hub
+<div align="center">
+  <h1>Lifeinvader Creator Hub</h1>
+  <p><strong>Organize local media, compare queues and keep track of what you have posted.</strong></p>
+  <p>Rust · SQLite · Local browser interface · Manual posting</p>
+  <p><a href="#first-walkthrough">First walkthrough</a> · <a href="#what-works">What works</a> · <a href="#windows-setup">Windows setup</a> · <a href="#content-and-duplicates">Content and duplicates</a> · <a href="#data-and-security">Data and security</a> · <a href="#tests">Tests</a></p>
+</div>
+
+## First walkthrough
+
+1. Follow [Windows setup](#windows-setup) using a disposable workspace. Keep the service on its local address, `127.0.0.1:3847`.
+2. Use a fictional profile and a small set of your own local test files. Keep the source folder separate from the profile that will use the content.
+3. Inspect the library, compare two similar items and check their source details before adding one to a queue. Reopen the workspace and confirm the item and its order are still there.
+4. Stop before posting. Marking something seen, putting it in a queue and publishing it are separate actions.
+
+| If you are reviewing… | Read |
+| --- | --- |
+| Which copy of a file to keep | [Content and duplicates](#content-and-duplicates) |
+| A missing thumbnail | [Preview cache](#macos-generated-preview-cache) and the [preview restoration proposal](https://github.com/reycarrorg/lifeinvader-creator-hub/pull/21) |
+| A code change | [Collaboration guide](docs/COLLABORATION.md), [known issues](docs/ISSUES.md) and the [test list](#tests) |
+
+### Project overview
 
 A local desktop-style content hub built with Rust, SQLite, and a browser interface. Organize posting profiles and content sources into categories, browse locally downloaded media, and track a manual posting workflow.
 
