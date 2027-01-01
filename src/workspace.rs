@@ -262,7 +262,10 @@ fn rendered_bytes(bytes:Vec<u8>,request:Request)->Response{
 }
 async fn clip_stream(State(app):State<App>,AxumPath(id):AxumPath<String>,r:Request)->Response {
     if media::hex(&id){
-        if let Some(path)=crate::workspace_film_roll::resolve_video(&app,&id){
+        if let Some((source_id, relative))=crate::workspace_film_roll::resolve_source_ref(&app,&id){
+            let Ok(path)=crate::source::resolve_file(&app,source_id,&relative,"source") else {
+                return missing();
+            };
             let resp=ServeFile::new(path).oneshot(r).await.unwrap_or_else(|never|match never{});
             let (mut parts,body)=resp.into_response().into_parts();
             parts.headers.insert(header::CACHE_CONTROL,header::HeaderValue::from_static("no-store"));

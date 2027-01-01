@@ -1,5 +1,15 @@
 # Known issues and planned work
 
+## Changed — Recovery from unavailable Film Roll imports
+
+**Retry original** plays the existing Film Roll record after its file returns. An import request can use an attempt ID
+to recover the same completed copy after the process exits or to retrieve its saved receipt if the response is lost.
+Recovery requires the same file name and bytes. The restart prompt uses the pending ID saved in the app's browser
+profile. Selecting different bytes keeps the pending ID. If the reserved copy on disk differs or is incomplete, the
+retry writes to a fresh path and preserves the existing file. Earlier imports with no saved attempt or reservation require
+separate review. Desktop playback, packaged launch and virtual-drive behavior remain open in
+[#18](https://github.com/reycarrorg/lifeinvader-creator-hub/issues/18).
+
 ## 2026-12-26 - Film Roll import failure handling
 
 [PR #17](https://github.com/reycarrorg/lifeinvader-creator-hub/pull/17) addresses imports that saved a caption as a clip, reported success despite failed source-root setup, or left a new file behind when SQLite rejected a row. The focused tests cover retry and preservation of prior files. A crash or an unsuccessful cleanup can still leave a file. Source settings, profile activation and clip registration now roll back together. An empty fallback directory can remain. Synthetic source checks failed when the scratch checkout used a virtual workspace drive. They passed from a local Windows directory. Keep those source checks intact and verify support for the chosen storage provider before relying on it. Preserve existing files when investigating [#18](https://github.com/reycarrorg/lifeinvader-creator-hub/issues/18).

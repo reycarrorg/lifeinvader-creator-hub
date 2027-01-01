@@ -1,15 +1,17 @@
 use crate::{ApiResult, App, bad, controller_store as store, internal, source};
 use axum::{
     Json,
+    body::Bytes,
     extract::{Path as AxumPath, Request, State},
-    http::{StatusCode, header},
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::io::{BufRead, BufReader};
+use std::fs::{File, OpenOptions};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{
@@ -97,6 +99,17 @@ pub(crate) fn init(db: &Connection) -> rusqlite::Result<()> {
             normalized_audio INTEGER NOT NULL DEFAULT 0,
             bytes INTEGER NOT NULL DEFAULT 0,
             exported_at INTEGER NOT NULL DEFAULT (unixepoch())
+        );
+        CREATE TABLE IF NOT EXISTS workspace_import_receipts (
+            request_id TEXT PRIMARY KEY,
+            upload_sha256 TEXT NOT NULL,
+            clip_id TEXT NOT NULL UNIQUE REFERENCES workspace_film_roll(clip_id) ON DELETE CASCADE
+        );
+        CREATE TABLE IF NOT EXISTS workspace_pending_imports (
+            request_id TEXT PRIMARY KEY,
+            upload_sha256 TEXT NOT NULL,
+            drop_directory TEXT NOT NULL,
+            file_name TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS workspace_caption_presets (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2417,6 +2430,7 @@ pub(crate) fn rows(app: &App) -> store::Result<Vec<Value>> {
         exported_path: String,
         source_name: String,
         source_platform: String,
+        local_import: bool,
         yt_video_id: String,
         yt_publish_at: String,
         ig_media_id: String,
@@ -2435,7 +2449,8 @@ pub(crate) fn rows(app: &App) -> store::Result<Vec<Value>> {
                 "SELECT f.clip_id, f.source_id, f.path, f.title, f.description, f.bytes,
                         f.review_state, f.exported_path, p.name, p.platform,
                         f.yt_video_id, f.yt_publish_at, f.ig_media_id, f.ig_permalink,
-                        f.tt_publish_id, f.x_tweet_id, f.rating, f.mood_tags, f.markers_json, f.content_sha256
+                        f.tt_publish_id, f.x_tweet_id, f.rating, f.mood_tags, f.markers_json, f.content_sha256,
+                        p.url = 'https://local.snapmatic/drops'
                  FROM workspace_film_roll f
                  JOIN profiles p ON p.id = f.source_id
                  WHERE p.archived = 0 AND p.role = 'source'
@@ -2466,6 +2481,7 @@ pub(crate) fn rows(app: &App) -> store::Result<Vec<Value>> {
                     mood_tags: r.get(17)?,
                     markers_json: r.get(18)?,
                     content_sha256: r.get(19)?,
+                    local_import: r.get(20)?,
                 })
             })
             .map_err(|_| store::Error("storage_unavailable"))?;
@@ -2477,10 +2493,12 @@ pub(crate) fn rows(app: &App) -> store::Result<Vec<Value>> {
     let out_dir = exports_dir(app);
     let mut out = Vec::with_capacity(entries.len());
     for e in entries {
-        let Ok(resolved) = source::resolve_file(app, e.source_id, &e.path, "source") else {
+        let resolved = source::resolve_file(app, e.source_id, &e.path, "source").ok();
+        if resolved.is_none() && !e.local_import {
             continue;
-        };
-        let bytes = std::fs::metadata(&resolved)
+        }
+        let available = resolved.is_some();
+        let bytes = resolved.and_then(|path| std::fs::metadata(path).ok())
             .map(|m| m.len())
             .unwrap_or(e.saved_bytes.max(0) as u64);
         let name = if e.title.is_empty() {
@@ -2499,8 +2517,8 @@ pub(crate) fn rows(app: &App) -> store::Result<Vec<Value>> {
             "name": name,
             "state": e.review_state,
             "preview_only": true,
-            "preview_available": true,
-            "poster_available": true,
+            "preview_available": available,
+            "poster_available": available,
             "preview_bytes": bytes,
             "preview_sha256": e.clip_id,
             "exported": has_export,
@@ -2517,6 +2535,7 @@ pub(crate) fn rows(app: &App) -> store::Result<Vec<Value>> {
             "markers": serde_json::from_str::<Value>(&e.markers_json).unwrap_or_else(|_| json!([])),
             "content_sha256": if e.content_sha256.is_empty() { None } else { Some(e.content_sha256) },
             "from_sources": true,
+            "local_import": e.local_import,
         });
         if !e.description.is_empty() {
             row["import_metadata"] = json!({ "description": e.description });
@@ -3586,10 +3605,155 @@ pub(crate) async fn auto_captions(
     Ok(Json(res))
 }
 
+fn import_receipt(db: &Connection, request_id: &str, sha256: &str) -> ApiResult<Option<Value>> {
+    let receipt = db.query_row(
+        "SELECT r.upload_sha256, f.clip_id, f.title, f.path, f.bytes
+         FROM workspace_import_receipts r JOIN workspace_film_roll f USING (clip_id)
+         WHERE r.request_id=?1",
+        [request_id],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?,
+                  row.get::<_, String>(3)?, row.get::<_, i64>(4)?)),
+    ).optional().map_err(internal)?;
+    let Some((stored_sha256, clip_id, title, path, bytes)) = receipt else {
+        return Ok(None);
+    };
+    if stored_sha256 != sha256 {
+        return Err((StatusCode::CONFLICT, "This import attempt belongs to a different file.".into()));
+    }
+    let file_name = path.rsplit('/').next().unwrap_or(&path);
+    Ok(Some(json!({"clip_id": clip_id, "title": title, "file_name": file_name, "bytes": bytes})))
+}
+
+fn import_file_options() -> OpenOptions {
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x00200000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    options
+}
+
+fn lock_imports(app: &App) -> ApiResult<File> {
+    let path = {
+        let db = app.db.lock().map_err(internal)?;
+        if let Some(path) = db.path().filter(|path| !path.is_empty()) {
+            let mut name = PathBuf::from(path).into_os_string();
+            name.push(".film-roll-import.lock");
+            PathBuf::from(name)
+        } else {
+            app.media.join(".film-roll-import.lock")
+        }
+    };
+    let file = import_file_options().read(true).write(true).create(true).truncate(false)
+        .open(path).map_err(internal)?;
+    if !file.metadata().map_err(internal)?.is_file() {
+        return Err(internal("The Film Roll import lock is unavailable."));
+    }
+    // Separate from the SQLite lock so other Hub requests can read or update the database.
+    file.lock().map_err(internal)?;
+    Ok(file)
+}
+
+enum PendingCopy {
+    Missing,
+    Matches,
+    Occupied,
+}
+
+fn inspect_pending_copy(path: &Path, data: &[u8]) -> ApiResult<PendingCopy> {
+    let metadata = match path.symlink_metadata() {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(PendingCopy::Missing),
+        Err(error) => return Err(internal(error)),
+    };
+    if !metadata.is_file() || metadata.len() != data.len() as u64 {
+        return Ok(PendingCopy::Occupied);
+    }
+    let mut file = import_file_options().read(true).open(path).map_err(internal)?;
+    if !file.metadata().map_err(internal)?.is_file() {
+        return Ok(PendingCopy::Occupied);
+    }
+    let mut buffer = [0u8; 32 * 1024];
+    for expected in data.chunks(buffer.len()) {
+        let actual = &mut buffer[..expected.len()];
+        match file.read_exact(actual) {
+            Ok(()) if actual == expected => {}
+            Ok(()) => return Ok(PendingCopy::Occupied),
+            Err(error) if error.kind() == ErrorKind::UnexpectedEof => return Ok(PendingCopy::Occupied),
+            Err(error) => return Err(internal(error)),
+        }
+    }
+    if file.read(&mut buffer[..1]).map_err(internal)? == 0 {
+        Ok(PendingCopy::Matches)
+    } else {
+        Ok(PendingCopy::Occupied)
+    }
+}
+
+fn reserve_import_copy(
+    app: &App,
+    request_id: &str,
+    sha256: &str,
+    drops: &Path,
+    new_name: String,
+    data: &[u8],
+) -> ApiResult<(String, bool)> {
+    let directory = drops.to_str().ok_or_else(|| bad("Choose a supported source folder."))?;
+    let pending = {
+        let db = app.db.lock().map_err(internal)?;
+        db.query_row(
+            "SELECT upload_sha256, drop_directory, file_name FROM workspace_pending_imports WHERE request_id=?1",
+            [request_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)),
+        ).optional().map_err(internal)?
+    };
+    if let Some((stored_sha256, stored_directory, file_name)) = pending {
+        if stored_sha256 != sha256 {
+            return Err((StatusCode::CONFLICT, "This import attempt belongs to a different file.".into()));
+        }
+        if stored_directory != directory {
+            return Err((StatusCode::CONFLICT, "Source folder changed. Retry the import.".into()));
+        }
+        if file_name.is_empty() || file_name.starts_with('.') || file_name.contains(['/', '\\', ':', '\0']) {
+            return Err(internal("The pending Film Roll filename is invalid."));
+        }
+        match inspect_pending_copy(&drops.join(&file_name), data)? {
+            PendingCopy::Missing => return Ok((file_name, false)),
+            PendingCopy::Matches => return Ok((file_name, true)),
+            PendingCopy::Occupied => {} // Preserve partial or unrelated files and reserve a fresh path.
+        }
+    }
+    let db = app.db.lock().map_err(internal)?;
+    let updated = db.execute(
+        "INSERT INTO workspace_pending_imports(request_id, upload_sha256, drop_directory, file_name) VALUES(?1, ?2, ?3, ?4)
+         ON CONFLICT(request_id) DO UPDATE SET file_name=excluded.file_name
+         WHERE upload_sha256=excluded.upload_sha256 AND drop_directory=excluded.drop_directory",
+        params![request_id, sha256, directory, new_name],
+    ).map_err(internal)?;
+    if updated != 1 {
+        return Err(internal("The pending Film Roll copy was not reserved."));
+    }
+    Ok((new_name, false))
+}
+
 pub(crate) async fn import_file(
     State(app): State<App>,
+    headers: HeaderMap,
     mut multipart: axum::extract::Multipart,
 ) -> ApiResult<Json<Value>> {
+    let request_id = headers.get("Idempotency-Key").map(|value| {
+        value.to_str().ok()
+            .and_then(|value| uuid::Uuid::parse_str(value).ok())
+            .map(|value| value.to_string())
+            .ok_or_else(|| bad("Invalid import attempt ID."))
+    }).transpose()?;
     // Form metadata may arrive before the file. Finish parsing before
     // creating the source or touching disk so ambiguous uploads fail cleanly.
     let mut upload = None;
@@ -3620,6 +3784,11 @@ pub(crate) async fn import_file(
     let Some((orig_name, data)) = upload else {
         return Err(bad("Drop an .mp4, .mov, .mkv, or .webm video file."));
     };
+    tokio::task::spawn_blocking(move || save_import(app, orig_name, data, request_id))
+        .await.map_err(internal)?.map(Json)
+}
+
+fn save_import(app: App, orig_name: String, data: Bytes, request_id: Option<String>) -> ApiResult<Value> {
     let ext = Path::new(&orig_name)
         .extension()
         .and_then(|e| e.to_str())
@@ -3627,6 +3796,21 @@ pub(crate) async fn import_file(
         .to_ascii_lowercase();
     if !matches!(ext.as_str(), "mp4" | "mov" | "mkv" | "webm") {
         return Err(bad("Unsupported video format. Drop .mp4, .mov, .mkv, or .webm."));
+    }
+    let attempt = request_id.map(|request_id| {
+        let mut hash = Sha256::new();
+        hash.update((orig_name.len() as u64).to_le_bytes());
+        hash.update(orig_name.as_bytes());
+        hash.update(&data);
+        (request_id, format!("{:x}", hash.finalize()))
+    });
+    // Serialize keyed copies, including callers from a restarted or concurrent Hub process.
+    let _import_lock = attempt.as_ref().map(|_| lock_imports(&app)).transpose()?;
+    if let Some((request_id, sha256)) = &attempt {
+        let db = app.db.lock().map_err(internal)?;
+        if let Some(receipt) = import_receipt(&db, request_id, sha256)? {
+            return Ok(receipt);
+        }
     }
     let stem_raw = Path::new(&orig_name)
         .file_stem()
@@ -3664,22 +3848,26 @@ pub(crate) async fn import_file(
         return Err((StatusCode::FORBIDDEN, "Local drop folder is unavailable or outside the source root.".into()));
     }
     let stamp = chrono::Utc::now().timestamp();
-    let file_name = format!("{safe_stem}-{stamp}-{}.{ext}", uuid::Uuid::new_v4().simple());
+    let new_name = format!("{safe_stem}-{stamp}-{}.{ext}", uuid::Uuid::new_v4().simple());
+    let (file_name, already_copied) = if let Some((request_id, sha256)) = &attempt {
+        reserve_import_copy(&app, request_id, sha256, &drops_dir, new_name, &data)?
+    } else {
+        (new_name, false)
+    };
     let dest = drops_dir.join(&file_name);
     let written_bytes = data.len() as u64;
-    use std::io::Write;
-    // Only clean up a file we created. Close the handle before removal
-    // so failed writes and database inserts can be retried on Windows.
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&dest)
-        .map_err(internal)?;
     let relative_path = format!("Snapmatic Drops/{file_name}");
-    let save = (|| -> ApiResult<String> {
-        file.write_all(&data).map_err(internal)?;
-        file.sync_all().map_err(internal)?;
-        drop(file);
+    let mut created_file = false;
+    let save = (|| -> ApiResult<Value> {
+        if !already_copied {
+            let mut file = import_file_options().write(true).create_new(true).open(&dest).map_err(internal)?;
+            created_file = true;
+            file.write_all(&data).map_err(internal)?;
+            file.sync_all().map_err(internal)?;
+            drop(file);
+            #[cfg(test)]
+            import_tests::exit_after_copy(&app);
+        }
 
         // Keep large file writes outside the DB lock. Register the source and
         // the clip in the same transaction so failures cannot reactivate a
@@ -3687,6 +3875,12 @@ pub(crate) async fn import_file(
         let mut conn = app.db.lock().map_err(internal)?;
         let db = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(internal)?;
+        // A writer running an older Hub may have registered a receipt without taking the lock.
+        if let Some((request_id, sha256)) = &attempt
+            && let Some(receipt) = import_receipt(&db, request_id, sha256)?
+        {
+            return Ok(receipt);
+        }
         let current = source::config(&db).map_err(internal)?;
         if current.root != original_root && current.root != cfg.root {
             return Err((StatusCode::CONFLICT, "Source folder changed. Retry the import.".into()));
@@ -3737,10 +3931,32 @@ pub(crate) async fn import_file(
         if inserted != 1 {
             return Err(internal("The local clip was not registered."));
         }
+        if let Some((request_id, sha256)) = &attempt {
+            let inserted = db.execute(
+                "INSERT INTO workspace_import_receipts(request_id, upload_sha256, clip_id) VALUES(?1, ?2, ?3)",
+                params![request_id, sha256, clip_id],
+            ).map_err(internal)?;
+            if inserted != 1 {
+                return Err(internal("The local import receipt was not registered."));
+            }
+            let deleted = db.execute(
+                "DELETE FROM workspace_pending_imports WHERE request_id=?1 AND upload_sha256=?2 AND file_name=?3",
+                params![request_id, sha256, file_name],
+            ).map_err(internal)?;
+            if deleted != 1 {
+                return Err(internal("The pending Film Roll copy was not finalized."));
+            }
+        }
         db.commit().map_err(internal)?;
-        Ok(clip_id)
+        Ok(json!({
+            "clip_id": clip_id,
+            "title": clean_title,
+            "file_name": file_name,
+            "bytes": written_bytes
+        }))
     })();
-    let clip_id = save.map_err(|error| {
+    // A keyed copy stays reserved for retry. An unkeyed request retains its existing cleanup behavior.
+    if attempt.is_none() && created_file && save.is_err() {
         if let Err(cleanup) = std::fs::remove_file(&dest) {
             eprintln!("Could not remove the incomplete local import: {cleanup}");
         }
@@ -3748,15 +3964,8 @@ pub(crate) async fn import_file(
         if created_dir {
             let _ = std::fs::remove_dir(&drops_path);
         }
-        error
-    })?;
-
-    Ok(Json(json!({
-        "clip_id": clip_id,
-        "title": clean_title,
-        "file_name": file_name,
-        "bytes": written_bytes
-    })))
+    }
+    save
 }
 
 #[cfg(test)]
